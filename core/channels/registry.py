@@ -97,3 +97,23 @@ def get_channel_for_client(user_id, org_id=None) -> tuple[Channel, str, str]:
     if not channels:
         return None, str(user_id or ""), ""
     return channels[0]
+
+def get_channel_for_client_by_platform(user_id, platform, org_id=None) -> tuple[Channel | None, str, str]:
+    """Канал для КОНКРЕТНОЙ платформы клиента (не по настройке).
+
+    Используется в callback-контексте: если callback пришёл из VK, ответ надо
+    отправить/отредактировать в VK, независимо от основного канала.
+    Возвращает (channel|None, platform_uid, platform).
+    """
+    uid_str = str(user_id or "")
+    if not uid_str or uid_str.startswith("phone:"):
+        return None, uid_str, ""
+    if platform not in _CHANNELS:
+        return None, uid_str, ""
+    for p, u in _identity_platforms(uid_str):
+        if p == platform and p in _CHANNELS:
+            return get_channel(p), u, p
+    # Legacy-клиент без паспорта: единственный шанс — сам user_id.
+    if ":" not in uid_str and platform == "max":
+        return _CHANNELS["max"], uid_str, "max"
+    return None, uid_str, ""

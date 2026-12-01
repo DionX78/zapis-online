@@ -16,6 +16,10 @@ def _process_upload_image(content: bytes, mime_type: str) -> tuple[bytes, str, s
     - Если размер ≤ 1600 px и файл < 1.5 MB — без изменений.
     - Иначе ресайз до 1600 px. Прозрачность → PNG, всё остальное → JPEG q=85.
     """
+    # Нормализация: некоторые браузеры шлют "image/jpg" (без 'e'),
+    # VK upload.php на такой mime отдаёт 200 без photo.
+    if mime_type == "image/jpg":
+        mime_type = "image/jpeg"
     from PIL import Image, ImageOps
 
     if mime_type == "image/gif":

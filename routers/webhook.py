@@ -94,6 +94,17 @@ async def webhook(request: Request):
     try:
         update = parse_max_update(data)
         if update:
+            # Конвертация platform_uid → внутренний uid (как в VK webhook).
+            # У клиента с двумя паспортами history.user_id = внутренний uid
+            # (напр. vk:1098777315), а MAX присылает 585963543.
+            try:
+                import storage.db as db
+                row = db.get_identity_by_platform_uid("max", str(update.user_id))
+                if row and row["user_id"]:
+                    update.user_id = str(row["user_id"])
+            except Exception as e:
+                log.warning("MAX identity lookup failed for %s: %s",
+                            update.user_id, e)
             await route(update)
     except Exception:
         log.exception("route failed")

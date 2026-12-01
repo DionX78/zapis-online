@@ -50,7 +50,7 @@ class Channel(ABC):
         ...
 
     @abstractmethod
-    async def upload_file(self, content, filename: str, mime: str = "text/calendar", upload_type: str = "file") -> str:
+    async def upload_file(self, content, filename: str, mime: str = "text/calendar", upload_type: str = "file", user_id=None) -> str:
         ...
 
     @abstractmethod

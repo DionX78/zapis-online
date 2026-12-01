@@ -98,42 +98,39 @@ async def refresh_image_token(upload_id, channel=None, user_id=None):
 
 async def _send_with_refresh(user_id, text, image_id, buttons=None, fmt="markdown",
                             org_id=None):
-    """Отправляет сообщение с картинкой через канал клиента (не MAX напрямую).
+    """Отправляет сообщение с картинкой во все каналы клиента (с дублированием).
 
-    Токен в uploaded_images принадлежит MAX, поэтому:
-    - канал MAX → пробуем сохранённый token, при ошибке перезаливаем и сохраняем;
-    - другой канал → сразу перезаливаем в него (токен платформо-зависим).
+    Делегирует в send_to_client_with_image_raw — единая точка отправки с картинкой,
+    тот же путь, что у кнопки «Написать» в админке. Раньше брала ОДИН канал через
+    get_channel_for_client и не дублировала в VK при основном MAX.
 
     Бросает UserBlocked — клиент заблокировал бота.
     Бросает ChannelError — отправить не удалось (в т.ч. у клиента нет канала).
     """
-    uid_str = str(user_id or "")
-    channel, platform_uid, platform = get_channel_for_client(uid_str, org_id)
-    if channel is None:
-        raise ChannelError("no channel for user")
+    from core.messaging import send_to_client_with_image_raw
 
-    img = get_uploaded_image_by_id(image_id) if image_id else None
-    token = img["token"] if img else None
+    if not image_id:
+        raise ChannelError("no image_id")
 
-    if token and platform == "max":
-        try:
-            await channel.send_with_image(platform_uid, text, token,
-                                          buttons=buttons, fmt=fmt)
-            return
-        except UserBlocked:
-            raise
-        except Exception as e:
-            log.warning("send_with_image failed (upload_id=%s, err=%s), refreshing…",
-                        image_id, e)
+    img = get_uploaded_image_by_id(image_id)
+    if not img or not img["file_path"]:
+        raise ChannelError(f"Cannot send image: upload_id={image_id} not found")
+    abs_path = os.path.join(config.UPLOADS_DIR, img["file_path"])
+    if not os.path.exists(abs_path):
+        raise ChannelError(f"Cannot send image: file not found at {abs_path}")
+    try:
+        with open(abs_path, "rb") as f:
+            content = f.read()
+    except Exception as e:
+        raise ChannelError(f"Cannot send image: read error {e}")
 
-    new_token = (await refresh_image_token(image_id, channel, user_id=uid_str)
-                 if image_id else None)
-    if not new_token:
-        raise ChannelError(f"Cannot send image: upload_id={image_id} refresh failed")
-
-    await channel.send_with_image(platform_uid, text, new_token,
-                                  buttons=buttons, fmt=fmt)
-
+    await send_to_client_with_image_raw(
+        user_id, text,
+        image_bytes=content,
+        mime=img["mime_type"] or "image/jpeg",
+        filename=img["original_filename"] or "image.jpg",
+        buttons=buttons, fmt=fmt, org_id=org_id,
+    )
 
 # ==================== РУЧНЫЕ РАССЫЛКИ ====================
 

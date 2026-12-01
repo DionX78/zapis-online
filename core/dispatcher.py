@@ -6,7 +6,9 @@
 """
 import logging
 
-from core.messaging import send_to_client_raw
+from core.messaging import (
+    send_to_client_raw, set_platform_hint, reset_platform_hint,
+)
 from core.updates import Update
 from core.webhook_adapters import max as max_adapter
 from handlers import start, booking, admin
@@ -94,27 +96,34 @@ async def _handle_message(uid, text, platform="max"):
 
 
 async def _handle_callback(uid, payload, message_id, platform="max"):
-    if await unsub_cb.handle(uid, payload, message_id):
-        return
-    if await merge_cb.handle(uid, payload, message_id):
-        return
-    if await wl_core.handle_callback(uid, payload, message_id):
-        return
-    if await sa_cb.handle(uid, payload, message_id):
-        return
-    if await req_cb.handle(uid, payload, message_id):
-        return
-    if await rem_cb.handle(uid, payload, message_id):
-        return
-    if await cc_cb.handle(uid, payload, message_id):
-        return
-    if await vis_cb.handle(uid, payload, message_id):
-        return
-    if await rep_cb.handle(uid, payload, message_id):
-        return
-    if await rv_cb.handle(uid, payload, message_id):
-        return
-    await booking.handle_callback(uid, payload, message_id)
+    # Hint: пока идёт обработка callback, send_to_client_raw/edit_message_for_client
+    # неявно работают с каналом platform. Сбрасываем после — воркеры и фоновые
+    # отправки продолжают идти как раньше.
+    token = set_platform_hint(platform)
+    try:
+        if await unsub_cb.handle(uid, payload, message_id):
+            return
+        if await merge_cb.handle(uid, payload, message_id):
+            return
+        if await wl_core.handle_callback(uid, payload, message_id):
+            return
+        if await sa_cb.handle(uid, payload, message_id):
+            return
+        if await req_cb.handle(uid, payload, message_id):
+            return
+        if await rem_cb.handle(uid, payload, message_id):
+            return
+        if await cc_cb.handle(uid, payload, message_id):
+            return
+        if await vis_cb.handle(uid, payload, message_id):
+            return
+        if await rep_cb.handle(uid, payload, message_id):
+            return
+        if await rv_cb.handle(uid, payload, message_id):
+            return
+        await booking.handle_callback(uid, payload, message_id)
+    finally:
+        reset_platform_hint(token)
 
 
 async def route_update(data: dict):

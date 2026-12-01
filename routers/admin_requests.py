@@ -509,14 +509,14 @@ async def admin_client_send_message_with_file(
     status = "error"
     err = None
     try:
-        token = await upload_file_for_client(
-            user_id, content, filename=safe_name, mime=mime,
-            upload_type="image" if is_image else "file",
-        )
         if is_image:
-            await send_to_client_with_image_raw(user_id, caption, token, fmt="markdown")
+            await send_to_client_with_image_raw(
+                user_id, caption, image_bytes=content, mime=mime,
+                filename=safe_name, fmt="markdown")
         else:
-            await send_to_client_with_file_raw(user_id, caption, token, fmt="markdown")
+            await send_to_client_with_file_raw(
+                user_id, caption, file_bytes=content, mime=mime,
+                filename=safe_name, fmt="markdown")
         status = "sent"
     except UserBlocked:
         status = "blocked"
@@ -705,10 +705,9 @@ async def admin_client_export_file(
     sent_ok = False
     send_err = None
     try:
-        token = await upload_file_for_client(
-            recipient_id, content, filename=filename, mime=mime, upload_type="file",
-        )
-        await send_to_client_with_file_raw(recipient_id, send_caption, token, fmt="markdown")
+        await send_to_client_with_file_raw(
+            recipient_id, send_caption, file_bytes=content,
+            filename=filename, mime=mime, fmt="markdown")
         sent_ok = True
     except UserBlocked:
         send_err = "blocked"

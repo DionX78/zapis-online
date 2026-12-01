@@ -18,9 +18,29 @@
 Оба идут через get_channel_for_client — выбор канала по identity клиента.
 """
 import logging
+from contextvars import ContextVar
 
 from core.channels.base import UserBlocked, ChannelError
-from core.channels.registry import get_channel_for_client, get_channels_for_client
+from core.channels.registry import (
+    get_channel_for_client, get_channels_for_client,
+    get_channel_for_client_by_platform,
+)
+
+# Платформа, из которой пришёл текущий callback (dispatcher ставит, хендлеры
+# читают неявно). Применяется к send/edit, чтобы ответ ушёл в тот же канал,
+# откуда нажали кнопку. Вне callback-контекста = None, работает как раньше.
+_platform_hint: ContextVar[str | None] = ContextVar("platform_hint", default=None)
+
+
+def set_platform_hint(platform):
+    return _platform_hint.set(platform)
+
+
+def reset_platform_hint(token) -> None:
+    try:
+        _platform_hint.reset(token)
+    except Exception:
+        pass
 
 log = logging.getLogger(__name__)
 
@@ -137,11 +157,23 @@ async def _send_raw_multichannel(uid_str, org_id, duplicate, send_one, **kw):
 
 
 async def send_to_client_raw(user_id, text, buttons=None, fmt="markdown",
-                             org_id=None, duplicate=None):
-    """Текст. Бросает UserBlocked/ChannelError. duplicate — во все каналы клиента."""
+                             org_id=None, duplicate=None, platform=None):
+    """Текст. Бросает UserBlocked/ChannelError. duplicate — во все каналы клиента.
+
+    В callback-контексте (dispatcher выставил platform_hint) — отвечаем в тот же
+    канал, из которого пришло нажатие. Иначе — текущее поведение (duplicate/основной).
+    """
     uid_str = str(user_id or "")
     if not uid_str or uid_str.startswith("phone:"):
         raise ChannelError("no channel for user")
+
+    if platform is None:
+        platform = _platform_hint.get()
+    if platform:
+        channel, platform_uid, _p = get_channel_for_client_by_platform(uid_str, platform)
+        if channel is None:
+            raise ChannelError(f"no channel '{platform}' for user")
+        return await channel.send_message(platform_uid, text, buttons=buttons, fmt=fmt)
 
     async def _one(channel, platform_uid):
         return await channel.send_message(platform_uid, text, buttons=buttons, fmt=fmt)
@@ -149,134 +181,23 @@ async def send_to_client_raw(user_id, text, buttons=None, fmt="markdown",
     return await _send_raw_multichannel(uid_str, org_id, duplicate, _one)
 
 
-def _stored_image_bytes(token):
-    """Байты картинки по токену: blob в БД или файл на диске."""
-    import os as _os
-    import sqlite3 as _sq
-    try:
-        conn = _sq.connect("booking.db")
-        conn.row_factory = _sq.Row
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(uploaded_images)").fetchall()]
-        row = None
-        for c in cols:
-            if c == "id":
-                continue
-            try:
-                row = conn.execute(
-                    "SELECT * FROM uploaded_images WHERE " + c + "=? LIMIT 1", (token,)
-                ).fetchone()
-            except Exception:
-                row = None
-            if row:
-                break
-        if row is None:
-            conn.close()
-            return None, None
-        mime = row["mime"] if "mime" in cols and row["mime"] else "image/jpeg"
-        for c in cols:
-            if c in ("id", "created_at"):
-                continue
-            try:
-                v = row[c]
-            except Exception:
-                continue
-            if isinstance(v, (bytes, bytearray)) and len(v) > 100:
-                conn.close()
-                return bytes(v), mime
-        path = None
-        for c in ("path", "file_path", "filepath", "local_path", "stored_name",
-                  "filename", "name"):
-            if c in cols and row[c]:
-                path = row[c]
-                break
-        conn.close()
-        if not path:
-            return None, None
-        for cand in (path, _os.path.join(_os.getcwd(), path),
-                     _os.path.join(_os.getcwd(), "uploads", path),
-                     _os.path.join(_os.getcwd(), "static", path)):
-            if _os.path.exists(cand) and _os.path.isfile(cand):
-                with open(cand, "rb") as f:
-                    return f.read(), mime
-        log.warning("stored image path not found on disk: %s", path)
-        return None, None
-    except Exception as e:
-        log.warning("stored image lookup failed: %s", e)
-        return None, None
-
-
-def _vk_token():
-    import config as _cfg
-    for n in sorted(dir(_cfg)):
-        if "VK" in n.upper() and "TOKEN" in n.upper():
-            v = getattr(_cfg, n)
-            if isinstance(v, str) and v.strip():
-                return v.strip()
-    return None
-
-
-def _vk_api():
-    import config as _cfg
-    for n in sorted(dir(_cfg)):
-        if "VK" in n.upper() and ("API" in n.upper() or "URL" in n.upper()):
-            v = getattr(_cfg, n)
-            if isinstance(v, str) and v.startswith("http"):
-                return v.rstrip("/") + "/"
-    return "https://api.vk.com/method/"
-
-
-def _vk_version():
-    import config as _cfg
-    return getattr(_cfg, "VK_API_VERSION", "5.199")
-
-
-async def _vk_upload_photo(content, mime):
-    """Загружает картинку в VK, возвращает attachment 'photo{id}_{id}'."""
-    import httpx
-    token = _vk_token()
-    if not token:
-        raise ChannelError("VK token not found in config")
-    api = _vk_api()
-    params = {"access_token": token, "v": _vk_version()}
-    async with httpx.AsyncClient(timeout=30.0) as c:
-        r = await c.get(api + "photos.getMessagesUploadServer", params=params)
-        d = r.json()
-        if d.get("error"):
-            raise ChannelError("VK getUploadServer: " + str(d["error"])[:200])
-        upload_url = d["response"]["upload_url"]
-        r2 = await c.post(upload_url,
-                          files={"photo": ("image.jpg", content, mime or "image/jpeg")})
-        up = r2.json()
-        if not up.get("photo"):
-            raise ChannelError("VK upload: " + str(up)[:200])
-        r3 = await c.get(api + "photos.saveMessagesPhoto", params={
-            **params, "server": up["server"], "photo": up["photo"], "hash": up["hash"]})
-        sd = r3.json()
-        if sd.get("error"):
-            raise ChannelError("VK savePhoto: " + str(sd["error"])[:200])
-        ph = sd["response"][0]
-        return "photo" + str(ph["owner_id"]) + "_" + str(ph["id"])
-
-
-async def send_to_client_with_image_raw(user_id, text, image_token=None, buttons=None,
+async def send_to_client_with_image_raw(user_id, text, image_bytes=None, mime="image/jpeg",
+                                        filename="image.jpg", buttons=None,
                                         fmt="markdown", org_id=None, duplicate=None):
-    """Сообщение с картинкой. МАХ получает свой токен, ВК — своё вложение.
+    """Сообщение с картинкой. Байты загружаются отдельно в каждый канал.
 
-    Если байты картинки не нашлись, ВК получает текст без фото (лог: no attachment for vk).
+    Так же работает рассылка (core.broadcasts._send_with_refresh): токен
+    платформо-зависим, поэтому картинку загружаем в целевой канал перед
+    отправкой. Иначе MAX-токен улетит в VK и attachment будет битым.
     """
     uid_str = str(user_id or "")
     if not uid_str or uid_str.startswith("phone:"):
         raise ChannelError("no channel for user")
+    if not image_bytes:
+        raise ChannelError("no image bytes")
 
     if org_id is None:
         org_id = _client_org_id(uid_str)
-
-    bytes_ = None
-    mime = "image/jpeg"
-    if image_token:
-        bytes_, mime = _stored_image_bytes(image_token)
-        if not bytes_:
-            log.warning("with_image: байты не найдены для токена — VK получит текст без фото")
 
     if _should_duplicate(duplicate, org_id):
         targets = get_channels_for_client(uid_str, org_id)
@@ -289,18 +210,11 @@ async def send_to_client_with_image_raw(user_id, text, image_token=None, buttons
     result, last_exc, sent_any = None, None, False
     for channel, platform_uid, platform in targets:
         try:
-            if platform == "vk":
-                if bytes_:
-                    att = await _vk_upload_photo(bytes_, mime)
-                    result = await channel.send_with_image(
-                        platform_uid, text, att, buttons=buttons, fmt=fmt)
-                else:
-                    log.warning("with_image: no attachment for vk, %s", uid_str)
-                    result = await channel.send_message(
-                        platform_uid, text, buttons=buttons, fmt=fmt)
-            else:
-                result = await channel.send_with_image(
-                    platform_uid, text, image_token, buttons=buttons, fmt=fmt)
+            token = await channel.upload_file(
+                image_bytes, filename=filename, mime=mime,
+                upload_type="image", user_id=platform_uid)
+            result = await channel.send_with_image(
+                platform_uid, text, token, buttons=buttons, fmt=fmt)
             sent_any = True
         except UserBlocked:
             raise
@@ -312,27 +226,36 @@ async def send_to_client_with_image_raw(user_id, text, image_token=None, buttons
         return result
     raise ChannelError(str(last_exc or "all channels failed"))
 
-
-async def send_to_client_with_file_raw(user_id, text, file_token, buttons=None,
+async def send_to_client_with_file_raw(user_id, text, file_bytes=None, filename="file.bin",
+                                       mime="application/octet-stream", buttons=None,
                                        fmt="markdown", org_id=None, duplicate=None):
-    """Сообщение с файлом (.ics и т.п.). duplicate/org_id — как выше."""
+    """Сообщение с файлом. Байты загружаются в каждый канал отдельно."""
     uid_str = str(user_id or "")
     if not uid_str or uid_str.startswith("phone:"):
         raise ChannelError("no channel for user")
+    if not file_bytes:
+        raise ChannelError("no file bytes")
 
     async def _one(channel, platform_uid):
-        return await channel.send_with_file(platform_uid, text, file_token,
+        token = await channel.upload_file(
+            file_bytes, filename=filename, mime=mime,
+            upload_type="file", user_id=platform_uid)
+        return await channel.send_with_file(platform_uid, text, token,
                                             buttons=buttons, fmt=fmt)
 
     return await _send_raw_multichannel(uid_str, org_id, duplicate, _one)
 
-
-async def edit_message_for_client(user_id, message_id, text, buttons=None, fmt="markdown"):
+async def edit_message_for_client(user_id, message_id, text, buttons=None, fmt="markdown", platform=None):
     """Редактирует сообщение. Возвращает dict | None. Не бросает."""
     uid_str = str(user_id or "")
     if not uid_str:
         return None
-    channel, platform_uid, _platform = get_channel_for_client(uid_str)
+    if platform is None:
+        platform = _platform_hint.get()
+    if platform:
+        channel, platform_uid, _p = get_channel_for_client_by_platform(uid_str, platform)
+    else:
+        channel, platform_uid, _p = get_channel_for_client(uid_str)
     if channel is None:
         return None
     try:

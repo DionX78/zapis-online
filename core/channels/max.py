@@ -52,7 +52,7 @@ class MaxChannel(Channel):
             log.warning("MaxChannel.delete_message failed: %s", e)
             return None
 
-    async def upload_file(self, content, filename, mime="text/calendar", upload_type="file"):
+    async def upload_file(self, content, filename, mime="text/calendar", upload_type="file", user_id=None):
         try:
             result = await mx.upload_file(content, filename=filename, mime=mime, upload_type=upload_type)
             try:

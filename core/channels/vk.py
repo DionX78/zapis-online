@@ -230,19 +230,51 @@ class VkChannel(Channel):
             content = content.encode()
         try:
             if is_image:
+                # Нормализация mime: браузеры иногда шлют "image/jpg" (без 'e').
+                if mime == "image/jpg":
+                    mime = "image/jpeg"
                 peer = int(str(user_id or "").replace("vk:", "")) or 0
                 server = await api_call("photos.getMessagesUploadServer",
                                         {"peer_id": peer})
                 url = (server or {}).get("upload_url")
                 if not url:
                     raise ChannelError("photos.getMessagesUploadServer: нет upload_url")
+                # ASCII-safe filename: VK upload.php на не-ASCII имени файла
+                # может отдать 200 без поля photo.
+                _ext = "jpg"
+                if mime == "image/png":
+                    _ext = "png"
+                elif mime == "image/gif":
+                    _ext = "gif"
+                elif mime == "image/webp":
+                    _ext = "webp"
+                safe_filename = f"image.{_ext}"
+                log.info("VK upload: peer=%s filename=%s mime=%s size=%d",
+                         peer, safe_filename, mime, len(content))
                 async with httpx.AsyncClient(timeout=60.0) as client:
                     r = await client.post(url, files={
-                        "photo": (filename, content, mime or "image/jpeg"),
+                        "photo": (safe_filename, content, mime or "image/jpeg"),
                     })
-                up = r.json()
+                _body_preview = (r.text or "")[:500]
+                log.info("VK upload.php: status=%d body=%s",
+                         r.status_code, _body_preview)
+                try:
+                    up = r.json()
+                except Exception:
+                    raise ChannelError(
+                        "VK upload: не JSON (status=%d): %s"
+                        % (r.status_code, _body_preview[:200])
+                    )
+                if up.get("error"):
+                    raise ChannelError(
+                        "VK upload error: %s" % str(up["error"])[:200]
+                    )
+                if not up.get("photo"):
+                    raise ChannelError(
+                        "VK upload: нет photo в ответе: %s" % str(up)[:300]
+                    )
                 saved = await api_call("photos.saveMessagesPhoto", {
-                    "photo": up.get("photo"),
+                    "photo": up["photo"],
                     "server": up.get("server"),
                     "hash": up.get("hash"),
                 })

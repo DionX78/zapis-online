@@ -33,11 +33,16 @@ def parse(raw: dict) -> Update | None:
             return None
         body = msg.get("body") or {}
         text = (body.get("text") or "").strip()
+        recipient = msg.get("recipient") or {}
+        chat_id = recipient.get("chat_id")
+        info = _user_info(sender)
+        if chat_id:
+            info["chat_id"] = str(chat_id)
         return Update(
             platform="max",
             type="message_created",
             user_id=str(uid),
-            user_info=_user_info(sender),
+            user_info=info,
             text=text,
             raw=raw,
         )

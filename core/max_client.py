@@ -434,3 +434,22 @@ async def get_user(user_id: int):
     except Exception as e:
         log.warning("MAX get_user(%s) failed: %s", user_id, e)
         return None
+
+async def get_chat(chat_id: int):
+    """Возвращает объект Chat (с avatar_url) для диалога/чата."""
+    if not config.MAX_BOT_TOKEN:
+        return None
+    headers = {"Authorization": config.MAX_BOT_TOKEN}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.get(
+                config.MAX_API + f"/chats/{int(chat_id)}",
+                headers=headers,
+            )
+            if r.status_code == 200:
+                return r.json()
+            log.info("MAX /chats/%s: HTTP %s", chat_id, r.status_code)
+            return None
+    except Exception as e:
+        log.warning("MAX get_chat(%s) failed: %s", chat_id, e)
+        return None

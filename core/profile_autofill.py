@@ -93,6 +93,9 @@ async def autofill_max_profile(internal_uid: str, user_info: dict,
         if not client:
             return
 
+        if org_id is None:
+            org_id = _row_get(client, "org_id")
+
         updates = {}
         if not (_row_get(client, "first_name", "") or "") and user_info.get("first_name"):
             updates["first_name"] = str(user_info["first_name"])
@@ -103,13 +106,21 @@ async def autofill_max_profile(internal_uid: str, user_info: dict,
         need_gender = not (_row_get(client, "gender", "") or "")
         need_photo = not _row_get(client, "photo_upload_id", None)
 
-        # Сначала пробуем взять аватар из user_info (вебхук MAX может прислать full_avatar_url или avatar_url)
+        # В вебхуке MAX аватар не приходит (sender — это User без фото).
+        # Запрашиваем Chat через API, если известен chat_id.
         if need_photo and org_id:
-            photo_from_info = user_info.get("full_avatar_url") or user_info.get("avatar_url")
-            log.info("MAX autofill: user_info avatar_url=%r", photo_from_info)
-            if photo_from_info:
-                await fetch_and_store_avatar(internal_uid, org_id, photo_from_info)
-                need_photo = False  # уже сохранили
+            chat_id = user_info.get("chat_id")
+            if chat_id:
+                try:
+                    chat = await mx.get_chat(int(chat_id))
+                    if chat:
+                        photo_url = chat.get("full_avatar_url") or chat.get("avatar_url")
+                        log.info("MAX autofill: chat_id=%s avatar_url=%r", chat_id, photo_url)
+                        if photo_url:
+                            await fetch_and_store_avatar(internal_uid, org_id, photo_url)
+                            need_photo = False
+                except Exception as e:
+                    log.warning("MAX autofill: get_chat(%s) failed: %s", chat_id, e)
 
         if need_bd or need_gender or need_photo:
             max_uid = _max_platform_uid(internal_uid)

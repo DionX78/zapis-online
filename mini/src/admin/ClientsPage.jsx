@@ -85,6 +85,14 @@ export default function ClientsPage({ orgId }) {
                 {(c.channels || []).length === 0 && !c.has_max && (
                   <span className="tag tag-muted" style={{ marginLeft: 8 }}>нет MAX</span>
                 )}
+                {!c.consent_152fz && (
+                  <span
+                    style={{ marginLeft: 6, flexShrink: 0 }}
+                    title="Согласие 152-ФЗ не получено"
+                  >
+                    🔒
+                  </span>
+                )}
               </div>
               <div className="dir-meta">
                 {c.phone || '—'}

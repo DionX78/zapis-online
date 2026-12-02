@@ -2,9 +2,7 @@
 import logging
 
 from core.channels.base import UserBlocked
-from core.messaging import (
-    send_to_client_with_file_raw, send_to_client_raw, upload_file_for_client,
-)
+from core.messaging import send_to_client_with_file_raw, send_to_client_raw
 from core.ics import build_ics
 from storage.db import get_service
 
@@ -42,11 +40,13 @@ async def send_confirmation_with_ics(
             address=address or "", doctor=doctor or "", prep=prep or "",
         )
         log.info("Sending ics for #%s to %s", request_id, user_id)
-        file_token = await upload_file_for_client(
-            user_id, ics_text, filename=f"booking-{request_id}.ics",
+        await send_to_client_with_file_raw(
+            user_id, text,
+            file_bytes=ics_text.encode("utf-8") if isinstance(ics_text, str) else ics_text,
+            filename=f"booking-{request_id}.ics",
             mime="text/calendar",
+            fmt="markdown",
         )
-        await send_to_client_with_file_raw(user_id, text, file_token, fmt="markdown")
         log.info("ICS sent for #%s", request_id)
         return "sent", None
     except UserBlocked:

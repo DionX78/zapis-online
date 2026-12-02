@@ -14,6 +14,7 @@ def _user_info(d: dict) -> dict:
         "first_name": d.get("first_name") or "",
         "last_name": d.get("last_name") or "",
         "username": d.get("username") or "",
+        "avatar_url": d.get("full_avatar_url") or d.get("avatar_url") or "",
     }
 
 

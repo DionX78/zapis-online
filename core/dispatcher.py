@@ -35,24 +35,30 @@ async def route(update: Update):
         log.warning("Update without valid user_id, skip: %r", update.user_id)
         return
 
-    if update.type == "message_created":
-        text = update.text or ""
-        if not text:
+    # Hint: пока идёт обработка, send_to_client_raw/edit_message_for_client
+    # неявно работают с каналом, откуда пришло сообщение. Сбрасываем после.
+    token = set_platform_hint(update.platform)
+    try:
+        if update.type == "message_created":
+            text = update.text or ""
+            if not text:
+                return
+            await _handle_message(uid, text, update.platform)
             return
-        await _handle_message(uid, text, update.platform)
-        return
 
-    if update.type == "message_callback":
-        payload = update.payload or ""
-        if not payload:
+        if update.type == "message_callback":
+            payload = update.payload or ""
+            if not payload:
+                return
+            await _handle_callback(uid, payload, update.message_id, update.platform)
             return
-        await _handle_callback(uid, payload, update.message_id, update.platform)
-        return
 
-    if update.type == "bot_started":
-        if uid:
-            await start.cmd_start(uid, platform=update.platform)
-        return
+        if update.type == "bot_started":
+            if uid:
+                await start.cmd_start(uid, platform=update.platform)
+            return
+    finally:
+        reset_platform_hint(token)
 
 
 async def _handle_message(uid, text, platform="max"):

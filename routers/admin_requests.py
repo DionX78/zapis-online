@@ -10,7 +10,7 @@ import config
 from core.channels.base import UserBlocked
 from core.messaging import (
     send_to_client_raw, send_to_client_with_image_raw,
-    send_to_client_with_file_raw, upload_file_for_client,
+    send_to_client_with_file_raw,
 )
 from core.auth import AdminCtx, admin_ctx, org_ctx
 from core.booking import (
@@ -37,6 +37,7 @@ from storage.db import (
     get_client_platforms, get_client_platforms_batch,
     set_marketing_opt_out, export_client_data, delete_client_data,
     get_client_full, update_client_notes_tags, reset_client_no_show,
+    set_consent_152fz,
     set_client_photo, block_user, unblock_user, is_user_blocked,
     list_blocked_users,
     get_request, get_slot, get_service, get_doctor, get_branch, get_org,
@@ -110,6 +111,7 @@ async def admin_clients_search(
          "last_name": r["last_name"] or "", "middle_name": r["middle_name"] or "",
          "phone": r["phone"] or "", "last_visit_at": r["last_visit_at"],
          "has_max": not str(r["user_id"]).startswith("phone:"),
+         "consent_152fz": bool(r["consent_152fz"]) if "consent_152fz" in r.keys() else False,
          "channels": sorted(set(platforms.get(r["user_id"], [])))}
         for r in rows
     ]}
@@ -352,6 +354,39 @@ async def admin_client_reset_no_show(user_id: str, ctx: AdminCtx = Depends(org_c
     return {"ok": True}
 
 
+@router.put("/max_booking/api/admin/client/{user_id}/consent")
+async def admin_client_set_consent(request: Request, user_id: str, ctx: AdminCtx = Depends(org_ctx)):
+    """Вручную отметить/снять согласие 152-ФЗ (клиент дал согласие голосом, на бумаге)."""
+    client = get_client(user_id)
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+    if ctx.role != "superadmin" and client["org_id"] not in (None, ctx.org_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            body = {}
+    except Exception:
+        body = {}
+
+    consent = bool(body.get("consent_152fz"))
+    set_consent_152fz(user_id, consent)
+
+    log_audit(
+        org_id=ctx.org_id, user_id=ctx.uid, action="client_consent_changed",
+        entity_type="client", entity_id=user_id,
+        payload={"consent_152fz": consent, "via": "admin_card"},
+    )
+
+    client2 = get_client(user_id)
+    return {
+        "ok": True,
+        "consent_152fz": bool(client2["consent_152fz"]) if client2 else consent,
+        "consent_given_at": client2["consent_given_at"] if client2 else None,
+    }
+
+
 @router.post("/max_booking/api/admin/client/{user_id}/photo")
 async def admin_client_upload_photo(
     user_id: str,
@@ -382,7 +417,7 @@ async def admin_client_upload_photo(
     content, mime, ext = _process_upload_image(raw, file.content_type)
 
     filename = f"{_uuid.uuid4().hex}.{ext}"
-    rel_dir = str(ctx.org_id)
+    rel_dir = f"{ctx.org_id}/avatars"
     abs_dir = _Path(config.UPLOADS_DIR) / rel_dir
     abs_dir.mkdir(parents=True, exist_ok=True)
     abs_path = abs_dir / filename
@@ -1020,6 +1055,7 @@ async def admin_request_create(request: Request, ctx: AdminCtx = Depends(org_ctx
     last_name = str(body.get("last_name") or "").strip()[:100]
     middle_name = str(body.get("middle_name") or "").strip()[:100]
     user_id_hint = (body.get("user_id") or "").strip()
+    consent_in_body = bool(body.get("consent_152fz"))
 
     if not slot_id_raw or not phone:
         raise HTTPException(status_code=400, detail="slot_id и phone обязательны")
@@ -1070,6 +1106,7 @@ async def admin_request_create(request: Request, ctx: AdminCtx = Depends(org_ctx
         slots_count_override=body.get("slots_count_override") if body.get("slots_count_override") is not None else None,
         via="admin",
         skip_consent_check=True,
+        set_consent_152fz=consent_in_body,
         confirm_over_daily_limit=bool(body.get("confirm_over_daily_limit")),
     )
 

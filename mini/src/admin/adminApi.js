@@ -126,6 +126,11 @@ export const adminApi = {
       method: 'PUT',
       body: JSON.stringify({ opt_out: optOut }),
     }),
+  setClientConsent: (orgId, userId, consent152fz) =>
+    request(`/client/${encodeURIComponent(userId)}/consent`, orgId, {
+      method: 'PUT',
+      body: JSON.stringify({ consent_152fz: consent152fz }),
+    }),
   getClientCard: (orgId, userId) =>
     request(`/client/${encodeURIComponent(userId)}/card`, orgId),
   updateClientCard: (orgId, userId, payload) =>

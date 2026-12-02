@@ -17,7 +17,7 @@ from pathlib import Path as _Path
 
 import config
 from core.channels.base import UserBlocked
-from core.messaging import send_to_client_with_file_raw, upload_file_for_client
+from core.messaging import send_to_client_with_file_raw
 from storage.db import (
     get_analytics_summary, get_analytics_daily_series, get_org,
     save_uploaded_image_full, delete_uploaded_image_file, log_audit,
@@ -543,11 +543,11 @@ async def generate_and_send_analytics(
     sent_ok = False
     send_err = None
     try:
-        token = await upload_file_for_client(
-            admin_uid, content, filename=filename, mime=mime,
-            upload_type="file",
+        await send_to_client_with_file_raw(
+            int(admin_uid), caption,
+            file_bytes=content, filename=filename, mime=mime,
+            fmt="markdown",
         )
-        await send_to_client_with_file_raw(int(admin_uid), caption, token, fmt="markdown")
         sent_ok = True
     except UserBlocked:
         send_err = "blocked"

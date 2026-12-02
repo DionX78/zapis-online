@@ -74,6 +74,7 @@ export default function CreateRequestModal({ orgId, onClose, onCreated }) {
   const [lastName, setLastName] = useState('');
   const [middleName, setMiddleName] = useState('');
   const [selectedClient, setSelectedClient] = useState(null);
+  const [consent152fz, setConsent152fz] = useState(false);
 
   const [services, setServices] = useState([]);
   const [branches, setBranches] = useState([]);
@@ -186,12 +187,14 @@ export default function CreateRequestModal({ orgId, onClose, onCreated }) {
     setFirstName(client.first_name || '');
     setLastName(client.last_name || '');
     setMiddleName(client.middle_name || '');
+    setConsent152fz(!!client.consent_152fz);
     setSearchResults([]);
     setSearchQuery('');
   }
 
   function clearSelectedClient() {
     setSelectedClient(null);
+    setConsent152fz(false);
   }
 
   async function submit() {
@@ -216,6 +219,7 @@ export default function CreateRequestModal({ orgId, onClose, onCreated }) {
         service_id: serviceId,
         slot_id: selectedSlotId,
         slots_count_override: parseInt(slotsCount, 10) || 1,
+        consent_152fz: !!consent152fz,
       };
       if (selectedClient) basePayload.user_id = selectedClient.user_id;
 
@@ -356,6 +360,25 @@ export default function CreateRequestModal({ orgId, onClose, onCreated }) {
                 onChange={(e) => setMiddleName(e.target.value)}
                 disabled={isSaving}
               />
+            </div>
+
+            <div className="form-group">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={consent152fz}
+                  onChange={(e) => setConsent152fz(e.target.checked)}
+                  disabled={isSaving}
+                />
+                <span>Согласие 152-ФЗ получено</span>
+                {selectedClient && selectedClient.consent_152fz && (
+                  <span className="tag tag-muted" style={{ fontSize: 11 }}>уже дано</span>
+                )}
+              </label>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                Отметьте, если клиент дал согласие на обработку персональных данных
+                (голосом, на бумаге или другим способом вне бота).
+              </div>
             </div>
 
             <div className="form-group">

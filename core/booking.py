@@ -339,8 +339,9 @@ async def create_booking_unified(ctx: BookingContext) -> BookingResult:
             gender=ctx.gender if ctx.gender in ("male", "female") else None,
             birth_date=birth_date,
         )
-        if ctx.set_consent_152fz:
-            set_consent_152fz(ctx.user_id, True)
+    # set_consent_152fz — из любого канала (Mini App, админ с галкой, waitlist)
+    if ctx.set_consent_152fz:
+        set_consent_152fz(ctx.user_id, True)
 
     addr = ""
     if slot["branch_id"]:

@@ -1561,7 +1561,7 @@ def search_clients(org_id: int, query: str, limit: int = 20):
     if not q:
         rows = conn.execute(
             "SELECT user_id, org_id, first_name, last_name, middle_name, phone, "
-            "       last_visit_at, created_at, updated_at "
+            "       last_visit_at, created_at, updated_at, consent_152fz "
             f"FROM clients WHERE {base_where} "
             "ORDER BY CASE WHEN user_id LIKE 'phone:%' THEN 1 ELSE 0 END, "
             "         updated_at DESC LIMIT ?",
@@ -1582,7 +1582,7 @@ def search_clients(org_id: int, query: str, limit: int = 20):
         pattern = f"%{canonical}%"
         phone_rows = conn.execute(
             "SELECT user_id, org_id, first_name, last_name, middle_name, phone, "
-            "       last_visit_at, created_at, updated_at "
+            "       last_visit_at, created_at, updated_at, consent_152fz "
             f"FROM clients WHERE {base_where} AND phone LIKE ? "
             "ORDER BY CASE WHEN user_id LIKE 'phone:%' THEN 1 ELSE 0 END, "
             "         CASE WHEN org_id IS NULL THEN 1 ELSE 0 END, "
@@ -1598,7 +1598,7 @@ def search_clients(org_id: int, query: str, limit: int = 20):
         like = f"%{q}%"
         name_rows = conn.execute(
             "SELECT user_id, org_id, first_name, last_name, middle_name, phone, "
-            "       last_visit_at, created_at, updated_at "
+            "       last_visit_at, created_at, updated_at, consent_152fz "
             f"FROM clients "
             f"WHERE {base_where} AND (first_name LIKE ? OR last_name LIKE ? "
             "       OR middle_name LIKE ?) "

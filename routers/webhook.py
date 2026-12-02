@@ -106,6 +106,15 @@ async def webhook(request: Request):
                 log.warning("MAX identity lookup failed for %s: %s",
                             update.user_id, e)
             await route(update)
+            # Автозаполнение профиля MAX-клиента (ФИО/ДР/пол/аватар).
+            # Только после route, чтобы клиент успел создаться для новых.
+            try:
+                from core.profile_autofill import autofill_max_profile
+                await autofill_max_profile(
+                    update.user_id, update.user_info or {},
+                )
+            except Exception as e:
+                log.warning("MAX autofill skipped: %s", e)
     except Exception:
         log.exception("route failed")
     return {"ok": True}

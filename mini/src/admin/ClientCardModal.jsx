@@ -166,6 +166,25 @@ export default function ClientCardModal({ orgId, userId, onClose, onChanged }) {
     }
   }
 
+  async function handleToggleConsent() {
+    if (!data) return;
+    const newVal = !data.consent_152fz;
+    const prompt = newVal
+      ? 'Отметить согласие 152-ФЗ?\n\nСтавьте только если клиент действительно дал согласие (голосом, на бумаге или через бота).'
+      : 'Снять согласие 152-ФЗ?\n\nЭто право клиента на отзыв согласия — данные при этом не удаляются автоматически.';
+    if (!window.confirm(prompt)) return;
+    setBusyAction('consent');
+    try {
+      await adminApi.setClientConsent(orgId, userId, newVal);
+      await load();
+      if (onChanged) onChanged();
+    } catch (e) {
+      alert('Ошибка: ' + e.message);
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   async function handleToggleMarketing() {
     if (!data) return;
     const newVal = !data.marketing_opt_out;
@@ -474,7 +493,19 @@ export default function ClientCardModal({ orgId, userId, onClose, onChanged }) {
           )}
           <div>
             <b>Согласие 152-ФЗ:</b>{' '}
-            {data.consent_152fz ? `✅ да (${humanTs(data.consent_given_at)})` : '— не дано'}
+            {data.consent_152fz ? `✅ да (${humanTs(data.consent_given_at)})` : '— не дано'}{' '}
+            <button
+              type="button"
+              className="btn-link"
+              style={{
+                fontSize: 12, padding: 0,
+                color: data.consent_152fz ? 'var(--danger)' : 'var(--primary)',
+              }}
+              onClick={handleToggleConsent}
+              disabled={busyAction === 'consent'}
+            >
+              {busyAction === 'consent' ? '…' : (data.consent_152fz ? '↺ Снять' : '✅ Отметить')}
+            </button>
           </div>
           <div><b>Последний визит:</b> {agg.last_done_at ? humanTs(agg.last_done_at) : '—'}</div>
           {data.no_show_count > 0 && (

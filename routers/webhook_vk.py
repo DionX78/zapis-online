@@ -51,50 +51,16 @@ def _internal_user_id(vk_uid: str, org_id=None) -> str:
 _VK_SEX = {1: "female", 2: "male"}
 
 
-async def _autofill_vk_profile(vk_uid: str, bot) -> None:
-    """Заполняет пустые поля профиля VK-клиента данными users.get.
+async def _autofill_vk_profile(vk_uid: str, bot, internal_uid: str = None,
+                                org_id: int = None) -> None:
+    """Заполняет пустые поля профиля VK-клиента (ФИО, пол, ДР) и аватарку.
 
-    Запрос к VK идёт только пока имя/фамилия пусты — после первого
-    успешного заполнения функция становится no-op (экономим лимиты API).
-    Телефон VK API не отдаёт — он появится только из чата клиента или склейки.
+    Делегирует в core.profile_autofill.autofill_vk_profile.
     """
-    internal = f"vk:{vk_uid}"
-    try:
-        client = db.get_client(internal)
-        if not client:
-            return
-        if (client["first_name"] or "") and (client["last_name"] or ""):
-            return
-        token = bot["token"] if bot else None
-        if not token:
-            return
-        users = await vk_channel.api_call(
-            "users.get",
-            {"user_ids": str(vk_uid), "fields": "sex,bdate"},
-            token=token,
-        )
-        item = (users or [None])[0]
-        if not isinstance(item, dict) or item.get("deactivated"):
-            return
-        updates = {}
-        if not (client["first_name"] or "") and item.get("first_name"):
-            updates["first_name"] = str(item["first_name"])
-        if not (client["last_name"] or "") and item.get("last_name"):
-            updates["last_name"] = str(item["last_name"])
-        if not (client["gender"] or "") and item.get("sex") in _VK_SEX:
-            updates["gender"] = _VK_SEX[item["sex"]]
-        if not (client["birth_date"] or "") and item.get("bdate"):
-            try:
-                d = datetime.strptime(str(item["bdate"]), "%d.%m.%Y")
-                updates["birth_date"] = d.strftime("%Y-%m-%d")
-            except ValueError:
-                pass  # VK отдал дату без года — не сохраняем
-        if updates:
-            db.upsert_client(internal, **updates)
-            log.info("VK профиль %s дополнен: %s", internal, ", ".join(updates))
-    except Exception as e:
-        log.warning("VK autofill failed for %s: %s", vk_uid, e)
-
+    from core.profile_autofill import autofill_vk_profile
+    if internal_uid is None:
+        internal_uid = f"vk:{vk_uid}"
+    await autofill_vk_profile(vk_uid, bot, internal_uid=internal_uid, org_id=org_id)
 
 @router.post(VK_WEBHOOK_PREFIX + "/{slug}")
 async def vk_webhook(slug: str, request: Request):
@@ -141,7 +107,11 @@ async def vk_webhook(slug: str, request: Request):
 
     # Автозаполнение пустых полей профиля из VK (ФИО, пол, ДР).
     try:
-        await _autofill_vk_profile(str(update.user_id).removeprefix("vk:"), bot)
+        await _autofill_vk_profile(
+            str(update.user_id).removeprefix("vk:"), bot,
+            internal_uid=str(update.user_id),
+            org_id=org_id,
+        )
     except Exception as e:
         log.warning("VK autofill skipped: %s", e)
     try:

@@ -412,3 +412,25 @@ async def get_me():
     async with httpx.AsyncClient(timeout=15.0) as client:
         r = await client.get(config.MAX_API + "/me", headers=headers)
         return r.json()
+
+async def get_user(user_id: int):
+    """Возвращает профиль пользователя из MAX API (если поддерживается).
+
+    Если endpoint не существует или вернул ошибку — возвращает None.
+    """
+    if not config.MAX_BOT_TOKEN:
+        return None
+    headers = {"Authorization": config.MAX_BOT_TOKEN}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.get(
+                config.MAX_API + f"/users/{int(user_id)}",
+                headers=headers,
+            )
+            if r.status_code == 200:
+                return r.json()
+            log.info("MAX /users/%s: HTTP %s", user_id, r.status_code)
+            return None
+    except Exception as e:
+        log.warning("MAX get_user(%s) failed: %s", user_id, e)
+        return None
